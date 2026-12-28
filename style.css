@@ -50,3 +50,4 @@ body{padding-top:env(safe-area-inset-top);background:linear-gradient(var(--sun) 
 #maps{display:flex;gap:12px}#maps canvas{width:calc(50% - 6px);max-width:200px;border-radius:8px}
 .full{grid-column:1/-1}
 #cards li{grid-template-columns:44px minmax(0,1fr) auto}#cards img{width:44px;border-radius:4px}#cards button{grid-column:2/-1;justify-self:start}
+#dbgV canvas{display:block;max-width:100%;margin:0 0 8px}#dbgT{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}

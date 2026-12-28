@@ -12,7 +12,7 @@ $('facs').innerHTML=ORDER.map(k=>`<label>${k} (%)<input id="fac-${k}" inputmode=
 const num=v=>{if(typeof v==='number')return isFinite(v)&&v>0?v:null;let s=String(v??'').replace(/[^\d.,]/g,'');if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');const n=parseFloat(s);return n>0?n:null};
 const eur=n=>n.toLocaleString('it-IT',{style:'currency',currency:'EUR'}),inp=n=>n?n.toFixed(2).replace('.',','):'',say=t=>$('status').textContent=t;
 
-async function api(path){const c=new AbortController(),t=setTimeout(()=>c.abort(),20000);try{const r=await fetch(API+path,{signal:c.signal});if(r.status===404)return null;if(!r.ok)throw Error('TCGdex '+r.status);return await r.json()}finally{clearTimeout(t)}}
+async function api(path,ms=20000){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(API+path,{signal:c.signal});if(r.status===404)return null;if(!r.ok)throw Error('TCGdex '+r.status);return await r.json()}finally{clearTimeout(t)}}
 const cache={},sets=l=>cache[l]||=api(l+'/sets').then(r=>r||[]).catch(e=>{delete cache[l];throw e});
 // Prima i set con lo stesso totale stampato, poi il numero dentro ciascuno; infine per nome.
 async function search(l,n,name){
@@ -21,6 +21,30 @@ async function search(l,n,name){
     out=await Promise.allSettled(hit.map(async s=>{const d=await api(`${l}/sets/${encodeURIComponent(s.id)}`),c=d?.cards?.find(c=>strip(c.localId)===no);return c&&{...c,set:{name:s.name}}}));if(out.every(r=>r.status==='rejected')&&out.length)throw out[0].reason;out=out.map(r=>r.value).filter(c=>c?.id)}
   if(!out.length&&name.trim().length>2){const list=await api(`${l}/cards?name=${encodeURIComponent(name.trim())}`)||[];const same=no?list.filter(c=>strip(c.localId)===no):[];out=(same.length?same:list).slice(-40).reverse()}
   return out;
+}
+// Elenco completo delle carte di una lingua: si scarica una volta alla settimana.
+async function catalog(l){return cache['c'+l]||=(async()=>{const url=API+l+'/cards',c=self.caches&&await caches.open('catalogo').catch(()=>null),old=await c?.match(url),age=old?Date.now()-(+old.headers.get('x-at')||0):Infinity;
+  if(age<6048e5)return old.json();
+  try{const d=await api(l+'/cards',60000)||[];if(d.length)c?.put(url,new Response(JSON.stringify(d),{headers:{'x-at':String(Date.now())}})).catch(()=>{});return d}catch(e){if(old)return old.json();throw e}})().catch(e=>{delete cache['c'+l];throw e})}
+// Somma gli indizi: nome simile, numero uguale, totale del set uguale. Nessuno è obbligatorio.
+async function guess(l,r){
+  const[cards,ss]=await Promise.all([catalog(l),sets(l)]),tot=Object.fromEntries(ss.map(s=>[s.id,s])),strip=v=>String(v).toUpperCase().replace(/^0+(?=\d)/,''),sim={},of=n=>sim[n]??=Vision.similar(r.name,n);
+  const nums=r.nums.map(n=>({...n,k:strip(n.no)})),out=[];
+  for(const c of cards){if(!c.name)continue;const s=tot[c.id.slice(0,c.id.lastIndexOf('-'))],len=Vision.flat(c.name).replace(/[^a-z0-9]/g,'').length;let n=0;const id=strip(c.localId);for(const x of nums)if(x.k===id)n=Math.max(n,s?.cardCount?.official===+x.tot&&!x.sub?(x.sure?1.3:1):.35);
+    const w=len?of(c.name)*(len<4?.5:1):0,score=n+(w>=.6?w*1.1+Math.min(len,14)*.01:0);if(n>=1||w>=.7||(n&&w>=.6))out.push({c:{...c,set:{name:s?.name||''}},score,w,n})}
+  return out.sort((a,b)=>b.score-a.score);
+}
+const image=c=>new Promise(r=>{if(!/^https:\/\/assets\.tcgdex\.net\//.test(c.image||''))return r(null);const i=new Image(),t=setTimeout(()=>r(null),9000);i.crossOrigin='anonymous';i.onload=()=>{clearTimeout(t);try{r(Vision.print(i))}catch{r(null)}};i.onerror=()=>{clearTimeout(t);r(null)};i.src=c.image+'/low.webp'});
+async function identify(r,me){
+  const l=LANG[$('lang').value][2];say('Cerco la carta nel catalogo, la prima volta ci mette un po’…');
+  let g=await guess(l,r);if(!g.length&&l!=='en')g=await guess('en',r);if(me!==run)return;
+  g=g.filter(x=>x.score>=g[0].score-.5).slice(0,60);if(!g.length)return false;
+  let seen=false;if(g.length>1||g[0].score<1.6){say('Confronto le illustrazioni…');const mine=Vision.print(photo.Fw);for(let i=0;i<g.length;i+=10){await Promise.all(g.slice(i,i+10).map(async x=>{const p=await image(x.c);if(p){x.v=Vision.alike(mine,p);seen=true}}));if(me!==run)return}
+    for(const x of g)x.score+=(x.v||0)*1.5;g.sort((a,b)=>b.score-a.score)}
+  S.log.push('Migliori: '+g.slice(0,4).map(x=>`${x.c.name} ${x.c.id} (nome ${x.w.toFixed(2)}, numero ${x.n}, immagine ${x.v?.toFixed(2)??'—'})`).join('; '));
+  S.cands=g.slice(0,12).map(x=>x.c);const a=g[0],b=g[1],strong=(a.n>=1&&a.w>=.6)||(a.v||0)>=.6;
+  if(strong&&(!b||a.score-b.score>=.25))await choose(a.c,me);else{say('Scegli la tua carta tra le più probabili.');draw();$('candBox').scrollIntoView({block:'start'})}
+  return true;
 }
 async function find(auto,ocrName){
   const me=++run,l=LANG[$('lang').value][2],n=$('number').value,name=$('name').value;
@@ -57,7 +81,9 @@ function calc(){
   $('how').textContent=v?(flat?`${S.kind}: prendilo come riferimento minimo.`:`${eur(ref)} (${S.user?'inserito da te':S.kind}) × ${Math.round(fac[c]*100)}% per condizione ${c}. La lingua non è compensata.`):S.card?'Per questa versione non c’è un prezzo Cardmarket. Puoi scriverlo tu.':'Trova la carta per vedere il prezzo.';
   let t='',col='';if(v&&ask){const d=Math.round((ask/v-1)*100);if(d>15){t=`Caro: chiedono il ${d}% in più del valore stimato.`;col='var(--bad)'}else if(d<-15){t=`Conveniente: costa il ${-d}% in meno del valore stimato.`;col='var(--ok)'}else t=`In linea con il mercato (${d>0?'+':''}${d}%).`}else if(v)t='Nessun cartellino letto. Scrivi il prezzo richiesto per confrontarlo.';
   $('verdict').textContent=t;$('verdict').style.color=col;return v}
+function debug(){$('dbg').hidden=!S.log?.length;$('dbgV').replaceChildren(...(S.views||[]));$('dbgT').textContent=[...(S.log||[]),`App 2 · foto ${photo.F?.width}×${photo.F?.height} · angoli ${(quad.F||[]).flat().map(v=>v.toFixed(2)).join(' ')}`].join('\n')}
 function draw(){
+  debug();
   $('res').hidden=!S.on;$('reset').hidden=!S.on&&!photo.F;if(!S.on)return;
   const cs=S.cands||[];$('candBox').hidden=!cs.length||(cs.length===1&&!!S.card);$('candT').textContent=S.card?'Se non è lei, scegline un’altra':'Quale di queste è la tua?';
   $('cands').replaceChildren(...cs.map(c=>{const b=document.createElement('button');b.setAttribute('aria-pressed',S.card?.id===c.id);if(/^https:\/\/assets\.tcgdex\.net\//.test(c.image||'')){const i=new Image();i.loading='lazy';i.alt='';i.src=c.image+'/low.webp';i.onerror=()=>i.remove();b.append(i)}const t=document.createElement('span');t.textContent=[c.name,c.set?.name||c.id.replace(/-[^-]*$/,''),'n. '+c.localId].join(' · ');b.append(t);b.onclick=()=>choose(c);return b}));
@@ -73,9 +99,11 @@ const handles=[0,1,2,3].map(i=>{const b=document.createElement('button');b.class
   b.onkeydown=e=>{const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(d){e.preventDefault();const p=quad[S.side][i];move(p[0]+d[0]*.003,p[1]+d[1]*.003)}};return b});
 function place(){const q=quad[S.side];q.forEach(([x,y],i)=>{handles[i].style.left=x*100+'%';handles[i].style.top=y*100+'%'});$('poly').setAttribute('points',q.map(p=>p.map(v=>v*100).join()).join(' '))}
 async function pick(side,input){const f=input.files[0];input.value='';if(!f)return;const me=++run;say('Apro la foto…');let c;try{c=await Vision.load(f)}catch{say('Non riesco ad aprire questa foto. Provane un’altra.');return}if(me!==run)return;
-  photo[side]=c;S.side=side;const r=Vision.corners(c);quad[side]=r.q;const k=Math.min(1,1040/c.width);$('ph').width=c.width*k;$('ph').height=c.height*k;$('ph').getContext('2d').drawImage(c,0,0,$('ph').width,$('ph').height);
+  photo[side]=c;setup(side)}
+function setup(side){const c=photo[side];S.side=side;const r=Vision.corners(c);quad[side]=r.q;const k=Math.min(1,1040/c.width);$('ph').width=c.width*k;$('ph').height=c.height*k;$('ph').getContext('2d').drawImage(c,0,0,$('ph').width,$('ph').height);
   $('alT').textContent=side==='F'?'Fronte: controlla i quattro angoli':'Retro: controlla i quattro angoli';$('align').hidden=false;$('go').disabled=true;place();say(r.ok?'Ho trovato i bordi: correggi i cerchi se serve.':'Non trovo bene i bordi: porta i cerchi sugli angoli.');$('align').scrollIntoView({block:'start'})}
 for(const s of['F','B'])for(const k of['cam','gal'])$(k+s).addEventListener('change',e=>pick(s,e.target));
+$('rot').onclick=()=>{const s=S.side,o=photo[s],c=document.createElement('canvas');c.width=o.height;c.height=o.width;const g=c.getContext('2d');g.translate(c.width,0);g.rotate(Math.PI/2);g.drawImage(o,0,0);photo[s]=c;setup(s)};
 $('alOk').onclick=()=>{const s=S.side,q=quad[s];let sign=q.map((p,i)=>{const a=q[(i+1)%4],b=q[(i+2)%4];return(a[0]-p[0])*(b[1]-a[1])-(a[1]-p[1])*(b[0]-a[0])});if(!sign.every(v=>v>.002)){say('I cerchi non formano un rettangolo: rimettili in ordine.');$('scan').scrollIntoView();return}
   const w=Vision.warp(photo[s],q);photo[s+'w']=w;$('img'+s).src=w.toDataURL('image/jpeg',.8);$('img'+s).hidden=false;$('align').hidden=true;$('go').disabled=!photo.Fw;$('reset').hidden=false;
   if(S.on&&s==='B'){quality();draw()}say(!photo.Fw?'Retro pronto. Ora fotografa il fronte.':photo.Bw?'Pronto: avvia il riconoscimento.':'Fronte pronto. Aggiungi il retro o avvia il riconoscimento.');$('scan').scrollIntoView()};
@@ -84,12 +112,13 @@ function quality(){
   if(!use.length){$('cond').value='EX';$('condText').textContent='Da questa foto non riesco a stimarla. Ho messo EX per prudenza: scegli tu quella giusta.'+(b?'':' Con il retro è più facile.');return}
   const w=use.reduce((a,x)=>ORDER.indexOf(x.grade)>ORDER.indexOf(a.grade)?x:a);$('cond').value=w.grade;
   $('condText').textContent=`Stima automatica: ${w.grade}, sicurezza ${b?.ok?'media':'bassa'}. Punti chiari sul ${(w.edge*100).toLocaleString('it-IT',{maximumFractionDigits:1})}% del bordo ${w===b?'del retro':'del fronte'}, segnati in rosso. Riflessi e angoli imprecisi possono falsarla. Pieghe, graffi e macchie non vengono rilevati: se ci sono, abbassa tu la condizione.`}
-$('go').onclick=async()=>{const me=++run;$('go').disabled=true;$('find').disabled=false;S={...S,on:true,card:null,cands:[],p:{},vars:[],date:null,id:null,user:false};for(const k of['name','number','set','ask','ref'])$(k).value='';opts('variant',[]);
+$('go').onclick=async()=>{const me=++run;$('go').disabled=true;$('find').disabled=false;S={...S,on:true,log:[],views:[],card:null,cands:[],p:{},vars:[],date:null,id:null,user:false};for(const k of['name','number','set','ask','ref'])$(k).value='';opts('variant',[]);
   try{say('Preparo il lettore, la prima volta ci mette un po’…');const r=await Vision.front(photo.Fw,photo.F,say);if(me!==run)return;
     quality();$('lang').value=r.lang==='xx'?'it':r.lang;$('langNote').textContent=r.lang==='xx'?'Lingua non riconosciuta: sceglila e cerca di nuovo. Per giapponese, coreano e cinese va scelta a mano.':r.sure?'':'Lingua incerta: controllala.';
-    if(r.num)$('number').value=`${r.num.no}/${r.num.sub?r.num.no.replace(/\d+/,''):''}${r.num.tot}`;$('ask').value=inp(r.ask);S.ocr=r.name;if(!r.num)$('name').value=r.name.replace(/[^\p{L}\s'-]/gu,' ').split(/\s+/).filter(x=>x.length>3).sort((a,b)=>b.length-a.length)[0]||'';
-    draw();$('res').scrollIntoView({block:'start'});const blur=Vision.blurry(photo.Fw);if(!r.num&&!$('name').value)say('Non leggo il numero. Scrivilo qui sotto alla voce Carta, oppure rifai la foto più nitida.');else{await find(true,r.name);if(blur&&!S.card)say('La foto sembra mossa e la carta non è certa: scegli tra quelle trovate o rifai lo scatto.')}
-  }catch(e){console.warn(e);if(me===run)say('Il riconoscimento non è riuscito. Riprova o cerca a mano.')}finally{if(me===run||!photo.Fw)$('go').disabled=!photo.Fw;else $('go').disabled=!$('align').hidden}};
+    if(r.num)$('number').value=`${r.num.no}/${r.num.sub?r.num.no.replace(/\d+/,''):''}${r.num.tot}`;$('ask').value=inp(r.ask);S.log=r.log;S.views=r.views;S.cands=[];draw();
+    let ok;try{ok=await identify(r,me)}catch(e){console.warn(e);S.log.push('Errore catalogo: '+(e?.message||e));if(me===run){draw();say('Ho letto la foto, ma il catalogo delle carte non risponde. Controlla la connessione e riprova.')}return}
+    if(me!==run)return;if(ok===false){draw();$('res').scrollIntoView({block:'start'});say(Vision.blurry(photo.Fw)?'La foto sembra mossa: non riconosco la carta. Riprova più vicino e con più luce.':'Non riconosco la carta. Controlla che i cerchi fossero sugli angoli, oppure scrivi nome o numero.')}else debug();
+  }catch(e){console.warn(e);if(me===run){(S.log||=[]).push('Errore: '+(e?.message||e));draw();say('Il riconoscimento non è riuscito. In fondo alla scheda trovi i dettagli da mandarmi.')}}finally{if(me===run||!photo.Fw)$('go').disabled=!photo.Fw;else $('go').disabled=!$('align').hidden}};
 $('manual').onclick=()=>{S.on=true;if(!$('condText').textContent){$('cond').value='NM';$('condText').textContent='Condizione scelta a mano.'}draw();$('name').focus()};
 $('find').onclick=()=>find(false);$('reset').onclick=()=>{run++;photo={};quad={};S={};for(const s of['F','B']){$('img'+s).hidden=true;$('img'+s).removeAttribute('src')}for(const k of['name','number','set','ask','ref'])$(k).value='';$('langNote').textContent=$('condText').textContent='';$('maps').replaceChildren();$('align').hidden=true;$('go').disabled=true;$('find').disabled=false;say('');draw();$('scan').scrollIntoView()};
 $('variant').onchange=()=>{pricing();draw()};$('cond').onchange=()=>{$('condText').textContent='Condizione scelta a mano.';calc()};$('lang').onchange=()=>$('langNote').textContent='Se la carta non è quella giusta, cerca di nuovo in questa lingua.';

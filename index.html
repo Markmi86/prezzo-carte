@@ -12,7 +12,7 @@
  </div>
  <div><div class="row"><button class="main" id="go" disabled>Riconosci e valuta</button><button id="manual">Cerca a mano</button><button id="reset" hidden>Nuova carta</button></div><p id="status" role="status" aria-live="polite"></p></div>
 </section>
-<section id="align" class="band" hidden><h2 id="alT">Porta i cerchi sui quattro angoli</h2><div id="stage"><canvas id="ph"></canvas><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon id="poly" fill="none" stroke="#d92f14" stroke-width="3" vector-effect="non-scaling-stroke"/></svg></div><button class="main" id="alOk">Angoli a posto</button></section>
+<section id="align" class="band" hidden><h2 id="alT">Porta i cerchi sui quattro angoli</h2><div id="stage"><canvas id="ph"></canvas><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon id="poly" fill="none" stroke="#d92f14" stroke-width="3" vector-effect="non-scaling-stroke"/></svg></div><div class="row"><button class="main" id="alOk">Angoli a posto</button><button id="rot">Ruota la foto</button></div></section>
 <section id="res" class="band" hidden>
  <div class="full" id="candBox" hidden><h2 id="candT">Quale di queste è la tua?</h2><div id="cands"></div></div>
  <div class="sum">
@@ -28,6 +28,7 @@
  <div><h2>Qualità</h2><div class="grid"><label class="wide">Condizione<select id="cond"></select></label></div><p id="condText" style="margin-top:12px"></p><div id="maps"></div>
   <details><summary>Guida per correggere</summary><ul><li><b>NM:</b> quasi perfetta, al massimo minimi segni sui bordi.</li><li><b>EX:</b> piccoli punti bianchi su bordi o angoli, lievi graffi.</li><li><b>GD:</b> usura evidente su bordi e superficie.</li><li><b>LP:</b> usura forte, ancora integra.</li><li><b>PL:</b> molto rovinata, pieghe o macchie.</li><li><b>PO:</b> danneggiata, strappata o scritta.</li></ul></details>
   <details><summary>Quanto pesa la condizione sul prezzo</summary><p class="small">Percentuali indicative scelte per questa app, non dati Cardmarket. Puoi cambiarle.</p><div class="grid" id="facs"></div></details></div>
+ <details id="dbg" class="full" hidden><summary>Cosa ha letto l’app</summary><div id="dbgV"></div><pre id="dbgT"></pre></details>
 </section>
 <section id="list" class="band"><h2>Le tue carte</h2><p id="tot"></p><ul id="cards"></ul><div class="row"><button id="undo" hidden>Annulla rimozione</button><button id="exp">Esporta copia</button><label class="btn" style="position:relative">Importa copia<input type="file" id="imp" accept=".json,application/json"></label></div>
 <p class="small" style="margin-top:16px">L’elenco resta solo su questo dispositivo: esporta una copia ogni tanto. Dati e prezzi da TCGdex, che usa il listino Cardmarket. App non ufficiale, non collegata a Pokémon, Cardmarket o TCGdex.</p></section>
